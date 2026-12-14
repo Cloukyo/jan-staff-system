@@ -34,6 +34,7 @@ export type KioskActionResult = {
 };
 
 export type PerformKioskAttendanceActionInput = {
+  answer?: import("./signout").SignoutAnswer | null;
   staffId: string;
   pin: string;
   action: AttendanceAction;

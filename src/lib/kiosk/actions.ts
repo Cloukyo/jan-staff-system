@@ -1,5 +1,6 @@
 "use server";
 
+import { validAnswer } from "./signout";
 import { revalidatePath } from "next/cache";
 import { requireAccount } from "@/lib/auth/permissions";
 import { createSupabaseServerClient } from "@/lib/auth/supabase-server";
@@ -74,6 +75,7 @@ export async function performKioskAttendanceAction(
     !input.staffId
     || !/^\d{4,6}$/.test(input.pin)
     || !["clock_in", "clock_out", "start_new_shift"].includes(input.action)
+    || (input.action === "clock_out" && !validAnswer(input.answer))
     || !input.expectedRevision
     || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.idempotencyKey)
   ) {
@@ -82,14 +84,16 @@ export async function performKioskAttendanceAction(
   const deviceToken = await getKioskDeviceToken();
   if (!deviceToken) return { ok: false, code: "device_required", message: "This kiosk device is not active." };
   const supabase = createPublicKioskClient();
-  const { data, error } = await supabase.rpc("perform_device_kiosk_attendance_action", {
+  const args = {
     device_token: deviceToken,
     target_staff_id: input.staffId,
     candidate_pin: input.pin,
-    requested_action: input.action,
     expected_revision: input.expectedRevision,
     idempotency_key: input.idempotencyKey,
-  });
+  };
+  const { data, error } = input.action === "clock_out"
+    ? await supabase.rpc("checked_kiosk_clock_out", { ...args, answer: input.answer })
+    : await supabase.rpc("perform_device_kiosk_attendance_action", { ...args, requested_action: input.action });
   if (error) return { ok: false, code: "request_failed", message: kioskResultMessage("request_failed") };
   const result = mapKioskActionResponse(data as KioskActionRpcResponse | null);
   if (result.ok) {

@@ -1,5 +1,6 @@
 "use client";
 
+import { answers, type SignoutAnswer } from "@/lib/kiosk/signout";
 import { CheckCircle2, Clock3 } from "lucide-react";
 import { useEffect, useReducer, useRef, useState, useTransition } from "react";
 import { PinKeypad } from "@/components/kiosk/pin-keypad";
@@ -26,6 +27,7 @@ import {
 import { buildProvisionalState } from "@/lib/kiosk/offline/projection";
 
 export function ProductionKiosk({ initialRoster }: { initialRoster: KioskRosterEntry[] }) {
+  const [answer, setAnswer] = useState<SignoutAnswer | null>(null);
   const [roster, setRoster] = useState(initialRoster);
   const [selected, setSelected] = useState<KioskRosterEntry | null>(null);
   const [flow, dispatch] = useReducer(kioskFlowReducer, initialKioskFlowState);
@@ -59,6 +61,7 @@ export function ProductionKiosk({ initialRoster }: { initialRoster: KioskRosterE
     : roster;
 
   function reset() {
+    setAnswer(null);
     setSelected(null);
     dispatch({ type: "cancel" });
     submissionKey.current = null;
@@ -75,6 +78,7 @@ export function ProductionKiosk({ initialRoster }: { initialRoster: KioskRosterE
   function verify() {
     if (!selected) return;
     startTransition(async () => {
+      setAnswer(null);
       const enteredPin = flow.pin;
       dispatch({ type: "pin_changed", pin: "" });
       if (offline.connection === "offline") {
@@ -182,7 +186,7 @@ export function ProductionKiosk({ initialRoster }: { initialRoster: KioskRosterE
       return;
     }
     const action = flow.attendanceState.allowedActions[0];
-    if (!action || submissionKey.current) return;
+    if (!action || submissionKey.current || (action === "clock_out" && !answer)) return;
     const before = flow.attendanceState;
     const key = crypto.randomUUID();
     submissionKey.current = key;
@@ -218,6 +222,7 @@ export function ProductionKiosk({ initialRoster }: { initialRoster: KioskRosterE
         return;
       }
       const result = await performKioskAttendanceAction({
+        answer: action === "clock_out" ? answer : null,
         staffId: selected.staffId,
         pin: verifiedPin.current,
         action,
@@ -253,6 +258,7 @@ export function ProductionKiosk({ initialRoster }: { initialRoster: KioskRosterE
     });
   }
 
+  const leaving = flow.attendanceState?.allowedActions[0] === "clock_out";
   const presentation = flow.attendanceState
     ? kioskActionPresentation(flow.attendanceState, new Date().toISOString())
     : null;
@@ -342,12 +348,25 @@ export function ProductionKiosk({ initialRoster }: { initialRoster: KioskRosterE
                   {weeklyHours.openShiftInProgress ? <p className="mt-2 text-sm font-bold text-amber-700">Current shift in progress is not included yet.</p> : null}
                 </div>
               ) : null}
+              {leaving && <fieldset disabled={pending || flow.pending} className="mb-4 rounded-xl bg-white p-4">
+                <legend className="rounded-lg bg-white px-2 text-lg font-bold">Have you reported all accidents and injuries this shift?</legend>
+                <p>Report incidents immediately, including emergencies. Do not wait until sign-out.</p>
+                <div className="mt-3 grid gap-2 sm:grid-cols-3">
+                  {(Object.keys(answers) as SignoutAnswer[]).map(key =>
+                    <button type="button" key={key} aria-pressed={answer === key} onClick={() => setAnswer(key)}
+                      className="min-h-14 rounded-lg border-2 border-purple-800 p-2 font-bold aria-pressed:bg-purple-900 aria-pressed:text-white">
+                      {answer === key ? "✓ " : ""}{answers[key]}
+                    </button>)}
+                </div>
+                {answer === "outstanding" && <p role="alert" className="mt-3 font-bold text-red-800">Tell the manager or deputy now and complete the report. This check does not replace the accident form.</p>}
+                {offline.connection === "offline" && <p role="alert">Offline. Your answer cannot be sent. Tell the manager directly and use the paper record.</p>}
+              </fieldset>}
               {presentation.primaryLabel ? (
-                <button disabled={pending || flow.pending} className="flex min-h-32 w-full items-center justify-center gap-3 rounded-lg bg-green-700 p-6 text-2xl font-black text-white disabled:opacity-60" onClick={record}>
+                <button disabled={pending || flow.pending || (leaving && !answer)} className="flex min-h-32 w-full items-center justify-center gap-3 rounded-lg bg-green-700 p-6 text-2xl font-black text-white disabled:opacity-60" onClick={record}>
                   <Clock3 className="h-8 w-8" /> {pending || flow.pending ? "Recording" : presentation.primaryLabel}
                 </button>
               ) : null}
-              <Button variant="secondary" className="mt-5 w-full" onClick={reset}>Cancel</Button>
+              <Button variant="secondary" className="mt-5 w-full" disabled={pending || flow.pending} onClick={reset}>Cancel</Button>
             </div>
           </KioskPanel>
         ) : null}

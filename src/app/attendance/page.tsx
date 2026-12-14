@@ -1,3 +1,4 @@
+import { SignoutChecks } from "@/components/attendance/signout-checks";
 import { randomUUID } from "node:crypto";
 import { AttendanceScreen } from "@/components/attendance/attendance-screen";
 import { AttendanceReview } from "@/components/attendance/attendance-review";
@@ -81,6 +82,7 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
     : null;
   return (
     <AppShell>
+      <SignoutChecks />
       <div className="mb-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
